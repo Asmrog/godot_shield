@@ -1,5 +1,5 @@
 """
-GUI entry point for Godot Shield v1.2.2
+GUI entry point for Godot Shield v1.3.0
 """
 
 from __future__ import annotations
@@ -16,9 +16,11 @@ def resource_path_root(relative_path):
 
 BASE_DIR = resource_path_root(".")
 
-from PySide6.QtWidgets import QApplication, QSplashScreen
-from PySide6.QtGui import QPixmap, QColor, QPainter, QFont, QIcon, QPen, QBrush, QScreen, QGuiApplication
-from PySide6.QtCore import Qt, QTimer, QPropertyAnimation, QEasingCurve, QRectF, QSettings
+from PySide6.QtWidgets import (
+    QApplication, QGraphicsOpacityEffect, QLabel, QSplashScreen, QWidget,
+)
+from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPen, QPixmap
+from PySide6.QtCore import Qt, QPropertyAnimation, QEasingCurve, QSettings, QTimer
 
 from core.i18n import APP_VERSION, get_text
 from core.utils import bool_from_setting
@@ -56,77 +58,150 @@ def get_logo_pixmap(size: int) -> QPixmap:
     return QPixmap()
 
 
+class LoadingSpinner(QWidget):
+    """Modern circular loader: bright leading edge fading into a transparent tail."""
+
+    SEGMENTS = 24
+    ARC_SPAN = 270.0
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setFixedSize(44, 44)
+        self._angle = 0.0
+        self._timer = QTimer(self)
+        self._timer.setInterval(20)
+        self._timer.timeout.connect(self._rotate)
+
+    def _rotate(self) -> None:
+        self._angle = (self._angle + 6.0) % 360.0
+        self.update()
+
+    def start(self) -> None:
+        if not self._timer.isActive():
+            self._timer.start()
+
+    def stop(self) -> None:
+        self._timer.stop()
+
+    def paintEvent(self, event) -> None:
+        super().paintEvent(event)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        pen = QPen(QColor("#e06c75"), 4)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        accent = QColor("#e06c75")
+        rect = self.rect().adjusted(4, 4, -4, -4)
+        step = self.ARC_SPAN / self.SEGMENTS
+        for index in range(self.SEGMENTS):
+            # Segment 0 is the bright leading edge; later segments fade out.
+            segment_color = QColor(accent)
+            segment_color.setAlpha(
+                int(255 * (1.0 - index / (self.SEGMENTS - 1)) ** 1.6)
+            )
+            pen.setColor(segment_color)
+            painter.setPen(pen)
+            start = self._angle - (index + 1) * step
+            painter.drawArc(rect, int(start * 16), int(step * 16))
+        painter.end()
+
+
 class AnimatedSplashScreen(QSplashScreen):
-    """Custom splash screen with fade-in animation and a loading bar."""
-    
+    """Splash screen with a spinning loader and gently fading status text."""
+
     def __init__(self, pixmap: QPixmap, lang: str = "en"):
         super().__init__(pixmap)
-        self._lang = lang
+        self._lang = lang or "en"
         self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint)
         self.setWindowFlag(Qt.WindowType.FramelessWindowHint)
-        
-        self._progress = 0
-        self._status_text = get_text(lang, "splash_initializing")
-        
-        # Fade-in animation
-        self._animation = QPropertyAnimation(self, b"windowOpacity")
-        self._animation.setDuration(800) # 0.8 seconds
-        self._animation.setStartValue(0.0)
-        self._animation.setEndValue(1.0)
-        self._animation.setEasingCurve(QEasingCurve.Type.InOutQuad)
-        self._animation.start()
-        
-        # Timer to simulate loading progress
-        self._timer = QTimer(self)
-        self._timer.timeout.connect(self._update_progress)
-        self._timer.start(50) # Update every 50ms
 
-    def _update_progress(self):
-        self._progress += 2
-        if self._progress <= 30:
-            self._status_text = get_text(self._lang, "splash_loading")
-        elif self._progress <= 60:
-            self._status_text = get_text(self._lang, "splash_deps")
-        elif self._progress <= 90:
-            self._status_text = get_text(self._lang, "splash_preparing")
-        elif self._progress >= 100:
-            self._progress = 100
-            self._status_text = get_text(self._lang, "splash_ready")
-            self._timer.stop()
-            self.close()
-            
-        self.repaint()
+        self._status_key = ""
 
-    def drawContents(self, painter: QPainter):
-        """Override to draw the dynamic loading bar and text."""
-        super().drawContents(painter)
-        
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        
-        # Draw Loading Text
-        painter.setPen(QColor("#858585"))
-        painter.setFont(QFont("Segoe UI", 9))
-        painter.drawText(
-            QRectF(0, 310, 600, 20), 
-            Qt.AlignmentFlag.AlignCenter, 
-            self._status_text
+        # Lighter status text, faded with a QGraphicsOpacityEffect.
+        self.status_label = QLabel(self)
+        self.status_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.status_label.setStyleSheet(
+            "color: #cccccc; font-family: 'Segoe UI', sans-serif; "
+            "font-size: 9px; font-weight: 300; background: transparent;"
         )
-        
-        # Draw Progress Bar Background
-        bar_width = 300
-        bar_height = 4
-        bar_x = (600 - bar_width) / 2
-        bar_y = 340
-        
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor("#2d2d30"))
-        painter.drawRoundedRect(QRectF(bar_x, bar_y, bar_width, bar_height), 2, 2)
-        
-        # Draw Progress Bar Fill
-        fill_width = (self._progress / 100.0) * bar_width
-        if fill_width > 0:
-            painter.setBrush(QColor("#e06c75")) # Ruby Red accent
-            painter.drawRoundedRect(QRectF(bar_x, bar_y, fill_width, bar_height), 2, 2)
+        self._set_status("splash_initializing")
+
+        self._opacity_effect = QGraphicsOpacityEffect(self.status_label)
+        self._opacity_effect.setOpacity(0.45)
+        self.status_label.setGraphicsEffect(self._opacity_effect)
+
+        self.opacity_animation = QPropertyAnimation(self._opacity_effect, b"opacity")
+        self.opacity_animation.setDuration(1600)
+        # Key frames make the fade-in and fade-out seamless when looping.
+        self.opacity_animation.setKeyValueAt(0.0, 0.45)
+        self.opacity_animation.setKeyValueAt(0.5, 1.0)
+        self.opacity_animation.setKeyValueAt(1.0, 0.45)
+        self.opacity_animation.setEasingCurve(QEasingCurve.Type.InOutSine)
+        self.opacity_animation.setLoopCount(-1)
+
+        # Modern spinning loader replaces the old progress bar.
+        self.spinner = LoadingSpinner(self)
+        self._place_children()
+
+        # Cycle the status text across the same 2.5s window as the old bar.
+        self._status_cycle = (
+            "splash_loading",
+            "splash_deps",
+            "splash_preparing",
+            "splash_ready",
+        )
+        self._status_index = -1
+        self.status_timer = QTimer(self)
+        self.status_timer.setInterval(625)
+        self.status_timer.timeout.connect(self._advance_status)
+
+    def _place_children(self) -> None:
+        """Position the overlays relative to the splash pixmap size."""
+        width = self.width()
+        height = self.height()
+        spinner_size = self.spinner.width()
+        self.spinner.setGeometry(
+            (width - spinner_size) // 2, height - 96, spinner_size, spinner_size
+        )
+        self.status_label.setGeometry(0, height - 44, width, 20)
+
+        # Subtle version marker in the bottom-right corner.
+        self.version_label = QLabel(APP_VERSION, self)
+        self.version_label.setAlignment(
+            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+        )
+        self.version_label.setStyleSheet(
+            "color: #aaaaaa; font-family: 'Segoe UI', sans-serif; "
+            "font-size: 9px; background: transparent;"
+        )
+        self.version_label.setGeometry(width - 108, height - 22, 96, 18)
+
+    def _set_status(self, key: str) -> None:
+        """Update the loading text only when its translation actually changes."""
+        if key == self._status_key:
+            return
+        self._status_key = key
+        self.status_label.setText(get_text(self._lang, key))
+
+    def start(self) -> None:
+        """Begin the spinner, status cycle, and text-fade animations."""
+        self._set_status("splash_initializing")
+        self.spinner.start()
+        self.status_timer.start()
+        self.opacity_animation.start()
+
+    def _advance_status(self) -> None:
+        self._status_index += 1
+        if self._status_index >= len(self._status_cycle):
+            self._finish_loading()
+            return
+        self._set_status(self._status_cycle[self._status_index])
+
+    def _finish_loading(self) -> None:
+        self._set_status("splash_ready")
+        self.status_timer.stop()
+        self.spinner.stop()
+        self.opacity_animation.stop()
+        self._opacity_effect.setOpacity(1.0)
 
 
 def main() -> None:
@@ -169,22 +244,19 @@ def main() -> None:
         painter.setFont(title_font)
         painter.drawText(splash_pix.rect().adjusted(0, 120, 0, 0), Qt.AlignmentFlag.AlignCenter, get_text(lang, "app_title_short"))
         
-        # Draw Subtitle
+        # Draw Subtitle (the version is a child label at the bottom-right).
         painter.setPen(QColor("#858585"))
         painter.setFont(QFont("Segoe UI", 12))
         painter.drawText(splash_pix.rect().adjusted(0, 170, 0, 0), Qt.AlignmentFlag.AlignCenter, get_text(lang, "splash_subtitle"))
-        
-        # Draw Version
-        painter.setPen(QColor("#555555"))
-        painter.setFont(QFont("Segoe UI", 10))
-        painter.drawText(splash_pix.rect().adjusted(0, 370, 0, 0), Qt.AlignmentFlag.AlignCenter, APP_VERSION)
         painter.end()
 
         # --- Show Animated Splash (unless disabled in Settings) ---
+        splash = None
         if show_splash:
             splash = AnimatedSplashScreen(splash_pix, lang)
             splash.show()
             move_to_secondary_screen(splash)
+            splash.start()
             app.processEvents()
 
         # --- Load Main Window ---
@@ -193,9 +265,11 @@ def main() -> None:
         def _show_main_window():
             window.show()
             move_to_secondary_screen(window)
+            if splash is not None:
+                splash.finish(window)
 
         if show_splash:
-            # Show main window after ~2.5 seconds (when loading bar finishes)
+            # Reveal the main window once the 2.5s loading cycle completes.
             QTimer.singleShot(2500, _show_main_window)
         else:
             _show_main_window()

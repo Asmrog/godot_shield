@@ -1,6 +1,8 @@
 # Godot Shield 
 ![Godot-Shield](screenshot.png)
+[![Version](https://img.shields.io/badge/version-v1.3.0-e06c75.svg)](https://github.com/Asmrog/godot_shield/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-blue.svg)](#requirements)
 
 **Automated protection for Godot games — obfuscation + encryption.**
 
@@ -18,6 +20,8 @@
   - `Standard`: Obfuscation + encrypted export (requires Godot 4.x + templates).
 - **CLI + GUI** — Use `main.py` for automation/CI or `run_gui.py` for desktop UX.
 - **Cross-Platform** — Primary target Windows, works on Linux/macOS.
+- **Drag & Drop support for loading projects.**
+- **Auto-Updater improvements.**
 - **Dark Themed GUI** — PySide6 with Figma blue accent, progress bar, colored logs, cancel support.
 
 ## Installation
@@ -43,7 +47,7 @@ git clone https://github.com/June-Tree/Godot-Source-Code-Obfuscator.git obfuscat
 
 # Verify installation
 python main.py version
-# Should print: Godot Shield v1.2.2 — MIT License
+# Should print: Godot Shield v1.3.0 — MIT License
 ```
 
 ## Usage
@@ -84,7 +88,7 @@ Level: standard
 python run_gui.py
 ```
 
-1. Click **Browse...** and select your Godot project folder (must contain `project.godot`).
+1. Click **Browse...** and select your Godot project folder (must contain `project.godot`), or simply drag and drop the folder onto the window.
 2. Choose protection level:
    - **Basic**: Obfuscates GDScript in place.
    - **Standard**: Obfuscates + exports encrypted `.exe`.

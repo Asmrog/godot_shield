@@ -11,15 +11,33 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Optional
 
-from PySide6.QtCore import Signal
-from PySide6.QtGui import QColor, QTextCharFormat
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import (
+    QColor,
+    QDragEnterEvent,
+    QDragLeaveEvent,
+    QDragMoveEvent,
+    QDropEvent,
+    QIcon,
+    QPainter,
+    QPen,
+    QPixmap,
+    QTextCharFormat,
+)
 from PySide6.QtWidgets import (
+    QFileDialog,
+    QFrame,
     QHBoxLayout,
+    QLabel,
     QLineEdit,
     QPlainTextEdit,
     QPushButton,
+    QVBoxLayout,
     QWidget,
 )
+
+from core.i18n import get_text
+from core.utils import is_valid_godot_project
 
 
 class ColoredLogView(QPlainTextEdit):
@@ -220,5 +238,188 @@ class FolderPicker(QWidget):
         try:
             self.line_edit.setEnabled(enabled)
             self.browse_button.setEnabled(enabled)
+        except Exception:
+            pass
+
+
+class DropZoneWidget(QFrame):
+    """Modern drag & drop area used to pick a Godot project folder.
+
+    Emits ``folder_selected`` with the chosen folder path when a folder is
+    dropped onto the widget or selected through the click-to-browse dialog.
+    The main window handles validation and pipeline wiring; this widget only
+    provides visual feedback.
+    """
+
+    folder_selected = Signal(str)
+
+    def __init__(self, language: str = "en", parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+        self.setObjectName("DropZone")
+        self.setMinimumHeight(120)
+        self.setAcceptDrops(True)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setToolTip("")
+
+        self._language = language or "en"
+        self._current_path: Optional[Path] = None
+        self._folder_icon = self._load_folder_icon()
+        self._check_icon = self._make_check_icon()
+
+        layout = QVBoxLayout(self)
+        layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        layout.setContentsMargins(12, 12, 12, 12)
+        layout.setSpacing(4)
+
+        self.icon_label = QLabel()
+        self.icon_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.icon_label.setPixmap(self._folder_icon.pixmap(32, 32))
+        layout.addWidget(self.icon_label)
+
+        self.title_label = QLabel()
+        self.title_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.title_label.setStyleSheet("font-size: 14px; font-weight: 700;")
+        layout.addWidget(self.title_label)
+
+        self.subtitle_label = QLabel()
+        self.subtitle_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.subtitle_label.setStyleSheet("color: #858585; font-size: 11px;")
+        layout.addWidget(self.subtitle_label)
+
+        # Let clicks fall through the labels to the frame's mousePressEvent.
+        for label in (self.icon_label, self.title_label, self.subtitle_label):
+            label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+
+        self.set_language(language)
+
+    # --- Icons -----------------------------------------------------------
+    @staticmethod
+    def _load_folder_icon() -> QIcon:
+        icon_path = Path(__file__).resolve().parent.parent / "assets" / "icons" / "folder.svg"
+        if icon_path.exists():
+            return QIcon(str(icon_path))
+        return QIcon()
+
+    @staticmethod
+    def _make_check_icon() -> QIcon:
+        """Draw a small green checkmark badge used once a project is loaded."""
+        pixmap = QPixmap(32, 32)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        try:
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor("#98c379"))
+            painter.drawEllipse(2, 2, 28, 28)
+            pen = QPen(QColor("#ffffff"))
+            pen.setWidth(3)
+            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+            painter.setPen(pen)
+            painter.drawLine(9, 17, 14, 22)
+            painter.drawLine(14, 22, 24, 11)
+        finally:
+            painter.end()
+        return QIcon(pixmap)
+
+    # --- Text / state ----------------------------------------------------
+    def set_language(self, language: str) -> None:
+        """Refresh the widget's translated labels."""
+        self._language = language or "en"
+        if self._current_path is not None:
+            self.title_label.setText(
+                get_text(self._language, "dropzone_loaded").format(
+                    project_name=self._current_path.name
+                )
+            )
+        else:
+            self.title_label.setText(get_text(self._language, "dropzone_title"))
+        self.subtitle_label.setStyleSheet("color: #858585; font-size: 11px;")
+        self.subtitle_label.setText(get_text(self._language, "dropzone_subtitle"))
+
+    def set_project(self, path: str) -> None:
+        """Show the loaded project name and switch to the green check icon."""
+        text = str(path or "").strip()
+        if not text:
+            self.clear()
+            return
+        self._current_path = Path(text)
+        self.title_label.setText(
+            get_text(self._language, "dropzone_loaded").format(
+                project_name=self._current_path.name
+            )
+        )
+        self.subtitle_label.setStyleSheet("color: #858585; font-size: 11px;")
+        self.subtitle_label.setText(get_text(self._language, "dropzone_subtitle"))
+        self.icon_label.setPixmap(self._check_icon.pixmap(32, 32))
+        self.setToolTip(text)
+
+    def clear(self) -> None:
+        """Reset the zone to its empty state."""
+        self._current_path = None
+        self.title_label.setText(get_text(self._language, "dropzone_title"))
+        self.subtitle_label.setStyleSheet("color: #858585; font-size: 11px;")
+        self.subtitle_label.setText(get_text(self._language, "dropzone_subtitle"))
+        self.icon_label.setPixmap(self._folder_icon.pixmap(32, 32))
+        self.setToolTip("")
+        self._set_drag_active(False)
+
+    def _set_drag_active(self, active: bool) -> None:
+        if active:
+            self.setProperty("dragActive", True)
+        else:
+            self.setProperty("dragActive", None)
+        self.style().polish(self)
+
+    def _show_invalid(self) -> None:
+        self.subtitle_label.setStyleSheet("color: #e06c75; font-size: 11px;")
+        self.subtitle_label.setText(get_text(self._language, "dropzone_invalid"))
+        self.setToolTip(get_text(self._language, "dropzone_invalid"))
+
+    # --- Qt event handlers ----------------------------------------------
+    def dragEnterEvent(self, event: QDragEnterEvent) -> None:
+        if event.mimeData().hasUrls():
+            event.acceptProposedAction()
+            self._set_drag_active(True)
+        else:
+            event.ignore()
+
+    def dragMoveEvent(self, event: QDragMoveEvent) -> None:
+        """Keep the drag alive while the cursor moves over the zone."""
+        if event.mimeData().hasUrls():
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dragLeaveEvent(self, event: QDragLeaveEvent) -> None:
+        self._set_drag_active(False)
+        super().dragLeaveEvent(event)
+
+    def dropEvent(self, event: QDropEvent) -> None:
+        self._set_drag_active(False)
+        urls = event.mimeData().urls()
+        if not urls:
+            event.ignore()
+            return
+        path = urls[0].toLocalFile()
+        if not path:
+            event.ignore()
+            return
+        event.acceptProposedAction()
+        if is_valid_godot_project(Path(path)):
+            self.folder_selected.emit(path)
+        else:
+            self._show_invalid()
+
+    def mousePressEvent(self, event) -> None:
+        """Click-to-browse, mirroring modern web upload forms."""
+        try:
+            folder = QFileDialog.getExistingDirectory(
+                self,
+                get_text(self._language, "project_folder"),
+                str(self._current_path or Path.home()),
+            )
+            if folder:
+                self.folder_selected.emit(folder)
         except Exception:
             pass
