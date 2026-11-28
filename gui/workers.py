@@ -44,6 +44,7 @@ class ProtectionWorker(QThread):
         auto_backup: bool = True,
         name_length: int = 8,
         godot_path: Optional[str] = None,
+        export_preset: Optional[str] = None,
         parent=None,
     ) -> None:
         """
@@ -57,6 +58,7 @@ class ProtectionWorker(QThread):
             auto_backup: Whether the pipeline should create a safety backup.
             name_length: Generated identifier length for obfuscation (3-20).
             godot_path: Optional custom Godot executable path for export.
+            export_preset: Optional Godot export preset name for export.
             parent: Optional parent QObject.
         """
         super().__init__(parent)
@@ -67,6 +69,7 @@ class ProtectionWorker(QThread):
         self.auto_backup = auto_backup
         self.name_length = name_length
         self.godot_path = godot_path or ""
+        self.export_preset = export_preset or ""
         # Cooperative cancellation flag — checked between pipeline steps
         self._cancelled = False
 
@@ -129,6 +132,7 @@ class ProtectionWorker(QThread):
                 auto_backup=self.auto_backup,
                 name_length=self.name_length,
                 godot_path=self.godot_path,
+                export_preset=self.export_preset,
                 progress=progress_callback,
                 logger=logger_callback,
             )

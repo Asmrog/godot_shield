@@ -74,13 +74,15 @@ def export_game(
     encryption_key: str,
     logger: Callable[[str, str], None],
     godot_path: Optional[str] = None,
+    export_preset: Optional[str] = None,
 ) -> ExportResult:
     """
     Export the Godot project with AES-256 PCK encryption.
 
     Uses the Godot executable in headless mode to perform a release export
-    for the "Windows Desktop" preset. The encryption key is passed via
-    environment variable GODOT_SCRIPT_ENCRYPTION_KEY.
+    for the configured preset (defaulting to "Windows Desktop"). The
+    encryption key is passed via environment variable
+    GODOT_SCRIPT_ENCRYPTION_KEY.
 
     Args:
         project_path: Path to the Godot project root.
@@ -89,6 +91,8 @@ def export_game(
         logger: Callback accepting (message, severity).
         godot_path: Optional custom Godot executable path from Settings.
                     Empty or invalid values fall back to the system PATH.
+        export_preset: Optional Godot export preset name. Empty values fall
+                       back to "Windows Desktop".
 
     Returns:
         ExportResult. Truthy on success; on failure ``error_message`` holds a
@@ -132,19 +136,20 @@ def export_game(
     _log(logger, "Encryption key injected into environment (AES-256).", "info")
     # Do not log the actual key for security
 
-    # Step 4: Build export command
+    # Step 4: Build export command. An empty preset keeps the original default.
+    preset = (export_preset or "").strip() or "Windows Desktop"
     cmd = [
         str(godot_exe),
         "--headless",
         "--path",
         str(project_path),
         "--export-release",
-        "Windows Desktop",
+        preset,
         str(output_exe),
     ]
 
     _log(logger, f"Running export command: {' '.join(cmd)}", "info")
-    _log(logger, f"Export preset: 'Windows Desktop' -> {output_exe}", "info")
+    _log(logger, f"Export preset: '{preset}' -> {output_exe}", "info")
 
     # Step 5: Execute export process
     try:

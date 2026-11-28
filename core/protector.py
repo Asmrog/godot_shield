@@ -60,6 +60,7 @@ def protect_project(
     godot_path: Optional[str] = None,
     progress: Optional[Callable[[str, int], None]] = None,
     logger: Optional[Callable[[str, str], None]] = None,
+    export_preset: Optional[str] = None,
 ) -> ProtectionResult:
     """
     Run the full protection pipeline for a Godot project.
@@ -84,6 +85,7 @@ def protect_project(
         progress: Callback accepting (step_name, percent) for UI updates.
         logger: Callback accepting (message, severity) where severity is
                 "info", "success", "warning", "error".
+        export_preset: Optional Godot export preset name for standard export.
 
     Returns:
         ProtectionResult dataclass summarizing the outcome.
@@ -325,6 +327,7 @@ def protect_project(
                     encryption_key,
                     logger,
                     godot_path=godot_path,
+                    export_preset=export_preset,
                 )
                 if isinstance(export_outcome, ExportResult):
                     exported = export_outcome.success
@@ -340,10 +343,11 @@ def protect_project(
                 export_error_key = "export_error_unexpected"
 
             if not exported:
+                preset_name = (export_preset or "").strip() or "Windows Desktop"
                 error_msg = (
                     export_error_message
                     or "Export failed: Make sure you have installed Export Templates "
-                    "in Godot and created a 'Windows Desktop' preset."
+                    f"in Godot and created a '{preset_name}' preset."
                 )
                 logger(error_msg, "error")
                 progress("Export failed", 100)
