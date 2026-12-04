@@ -10,7 +10,7 @@ Godot Shield is a modern, open-source desktop application designed to help indie
 
 ## 📸 Screenshots
 
-![Godot Shield Interface](Home.png) 
+![Godot Shield Interface](Homescreen.png) 
 ![Splash screen ](splashscreen.png)
 ---
 
