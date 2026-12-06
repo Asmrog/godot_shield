@@ -11,7 +11,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Optional
 
-from PySide6.QtCore import Qt, QPropertyAnimation, Signal
+from PySide6.QtCore import Qt, QPropertyAnimation, QTimer, Signal
 from PySide6.QtGui import (
     QColor,
     QDragEnterEvent,
@@ -39,6 +39,57 @@ from PySide6.QtWidgets import (
 
 from core.i18n import get_text
 from core.utils import is_valid_godot_project
+
+
+class LoadingSpinner(QWidget):
+    """Modern circular loader: bright leading edge fading into a transparent tail."""
+
+    SEGMENTS = 24
+    ARC_SPAN = 270.0
+
+    def __init__(self, parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+        self.setFixedSize(44, 44)
+        self._angle = 0.0
+        self._timer = QTimer(self)
+        self._timer.setInterval(20)
+        self._timer.timeout.connect(self._rotate)
+
+    def _rotate(self) -> None:
+        self._angle = (self._angle + 6.0) % 360.0
+        self.update()
+
+    def start(self) -> None:
+        if not self._timer.isActive():
+            self._timer.start()
+
+    def stop(self) -> None:
+        self._timer.stop()
+
+    def paintEvent(self, event) -> None:
+        super().paintEvent(event)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+
+        # Scale the stroke down for compact placements such as the status bar.
+        pen_width = max(2.0, min(4.0, self.width() / 11.0))
+        accent = QColor("#e06c75")
+        pen = QPen(accent, pen_width)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        margin = max(2, int(round(pen_width)))
+        rect = self.rect().adjusted(margin, margin, -margin, -margin)
+        step = self.ARC_SPAN / self.SEGMENTS
+        for index in range(self.SEGMENTS):
+            # Segment 0 is the bright leading edge; later segments fade out.
+            segment_color = QColor(accent)
+            segment_color.setAlpha(
+                int(255 * (1.0 - index / (self.SEGMENTS - 1)) ** 1.6)
+            )
+            pen.setColor(segment_color)
+            painter.setPen(pen)
+            start = self._angle - (index + 1) * step
+            painter.drawArc(rect, int(start * 16), int(step * 16))
+        painter.end()
 
 
 class ColoredLogView(QPlainTextEdit):

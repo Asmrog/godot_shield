@@ -1,5 +1,5 @@
 """
-GUI entry point for Godot Shield v1.3.1
+GUI entry point for Godot Shield v1.4.0
 """
 
 from __future__ import annotations
@@ -17,14 +17,15 @@ def resource_path_root(relative_path):
 BASE_DIR = resource_path_root(".")
 
 from PySide6.QtWidgets import (
-    QApplication, QGraphicsOpacityEffect, QLabel, QSplashScreen, QWidget,
+    QApplication, QGraphicsOpacityEffect, QLabel, QSplashScreen,
 )
-from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPen, QPixmap
+from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPixmap
 from PySide6.QtCore import Qt, QPropertyAnimation, QEasingCurve, QSettings, QTimer
 
 from core.i18n import APP_VERSION, get_text
 from core.utils import bool_from_setting
 from gui.app import DARK_QSS, MainWindow
+from gui.widgets import LoadingSpinner
 
 ICON_PNG = BASE_DIR / "icon.png"
 ICON_ICO = BASE_DIR / "icon.ico"
@@ -56,53 +57,6 @@ def get_logo_pixmap(size: int) -> QPixmap:
     elif ASSET_SVG.exists():
         return QIcon(str(ASSET_SVG)).pixmap(size, size)
     return QPixmap()
-
-
-class LoadingSpinner(QWidget):
-    """Modern circular loader: bright leading edge fading into a transparent tail."""
-
-    SEGMENTS = 24
-    ARC_SPAN = 270.0
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.setFixedSize(44, 44)
-        self._angle = 0.0
-        self._timer = QTimer(self)
-        self._timer.setInterval(20)
-        self._timer.timeout.connect(self._rotate)
-
-    def _rotate(self) -> None:
-        self._angle = (self._angle + 6.0) % 360.0
-        self.update()
-
-    def start(self) -> None:
-        if not self._timer.isActive():
-            self._timer.start()
-
-    def stop(self) -> None:
-        self._timer.stop()
-
-    def paintEvent(self, event) -> None:
-        super().paintEvent(event)
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        pen = QPen(QColor("#e06c75"), 4)
-        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-        accent = QColor("#e06c75")
-        rect = self.rect().adjusted(4, 4, -4, -4)
-        step = self.ARC_SPAN / self.SEGMENTS
-        for index in range(self.SEGMENTS):
-            # Segment 0 is the bright leading edge; later segments fade out.
-            segment_color = QColor(accent)
-            segment_color.setAlpha(
-                int(255 * (1.0 - index / (self.SEGMENTS - 1)) ** 1.6)
-            )
-            pen.setColor(segment_color)
-            painter.setPen(pen)
-            start = self._angle - (index + 1) * step
-            painter.drawArc(rect, int(start * 16), int(step * 16))
-        painter.end()
 
 
 class AnimatedSplashScreen(QSplashScreen):

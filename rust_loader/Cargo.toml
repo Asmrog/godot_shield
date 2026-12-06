@@ -1,0 +1,26 @@
+[package]
+name = "GodotShieldLoader"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+winapi = { version = "0.3", features = [
+    "processthreadsapi",
+    "debugapi",
+    "winbase",
+    "memoryapi",
+    "errhandlingapi",
+    "winuser",
+    "fileapi",
+    "winnt",
+] }
+aes-gcm = "0.10"
+base64 = "0.21"
+tempfile = "3.8"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

@@ -1,5 +1,5 @@
 """
-Main PySide6 window for Godot Shield v1.3.1
+Main PySide6 window for Godot Shield v1.4.0
 """
 
 from __future__ import annotations
@@ -40,7 +40,7 @@ from core.utils import (
     int_from_setting,
     is_valid_godot_project,
 )
-from gui.widgets import ColoredLogView, DropZoneWidget
+from gui.widgets import ColoredLogView, DropZoneWidget, LoadingSpinner
 from gui.workers import ProtectionWorker, UpdateCheckerWorker
 
 
@@ -250,6 +250,23 @@ class MainWindow(QMainWindow):
         self._init_ui()
         self.status_bar = QStatusBar(self)
         self.setStatusBar(self.status_bar)
+
+        # Busy indicator lives in the status bar, not below the main button.
+        self.status_busy_widget = QWidget(self.status_bar)
+        busy_layout = QHBoxLayout(self.status_busy_widget)
+        busy_layout.setContentsMargins(0, 0, 0, 0)
+        busy_layout.setSpacing(6)
+        self.spinner = LoadingSpinner(self.status_busy_widget)
+        self.spinner.setFixedSize(16, 16)
+        self.protecting_label = QLabel(tr("protecting_msg", self.current_lang))
+        self.protecting_label.setStyleSheet("color: #666666; font-size: 11px;")
+        busy_layout.addWidget(self.spinner)
+        busy_layout.addWidget(self.protecting_label)
+        self.spinner.hide()
+        self.protecting_label.hide()
+        self.status_busy_widget.hide()
+        self.status_bar.addPermanentWidget(self.status_busy_widget)
+
         self.status_version_label = QLabel(APP_VERSION)
         self.status_bar.addPermanentWidget(self.status_version_label)
         self._set_status_message(tr("ready", self.current_lang))
@@ -1079,6 +1096,8 @@ class MainWindow(QMainWindow):
         self.status_label.setAlignment(
             Qt.AlignmentFlag.AlignLeft if rtl else Qt.AlignmentFlag.AlignRight
         )
+        if hasattr(self, "protecting_label"):
+            self.protecting_label.setText(t("protecting_msg"))
         if self._status_key in ("ready", "status_success", "status_failed"):
             self.status_label.setText(t(self._status_key))
             self._set_status_message(t(self._status_key))
@@ -1151,6 +1170,13 @@ class MainWindow(QMainWindow):
         self.log_view.clear_log()
         self.progress_bar.setValue(0)
 
+        self.protecting_label.setText(get_text(self.current_lang, "protecting_msg"))
+        self.status_busy_widget.show()
+        self.spinner.show()
+        self.protecting_label.show()
+        self.spinner.start()
+        self._set_status_message(get_text(self.current_lang, "protecting_msg"))
+
         level = self.level_combo.currentData() or "basic"
         output = self._output_path if level == "standard" else None
         custom_password = self.password_edit.text().strip() or None
@@ -1190,6 +1216,8 @@ class MainWindow(QMainWindow):
         if result.success and result.output_path:
             self.open_folder_btn.setEnabled(True)
 
+        self._reset_ui_after_finish()
+
         if result.success:
             self.progress_bar.setValue(100)
             self._status_key = "status_success"
@@ -1222,6 +1250,19 @@ class MainWindow(QMainWindow):
                 f"{get_text(self.current_lang, 'error_prefix')} {detail}",
             )
         self._worker = None
+
+    def _reset_ui_after_finish(self) -> None:
+        """Stop the status-bar spinner and restore the normal status text."""
+        self.spinner.stop()
+        self.spinner.hide()
+        self.protecting_label.hide()
+        self.status_busy_widget.hide()
+        status_key = (
+            self._status_key
+            if self._status_key in ("ready", "status_success", "status_failed")
+            else "ready"
+        )
+        self._set_status_message(get_text(self.current_lang, status_key))
 
     def _check_tools(self) -> None:
         self._switch_page(1)
