@@ -8,6 +8,10 @@
 
 Godot Shield is a modern, open-source desktop application designed to help indie developers protect their games from casual reverse engineering and asset ripping. It provides a simple one-click pipeline to obfuscate your code and encrypt your game assets.
 
+## 🎬 Demo Video
+
+[![Godot Shield v1.4.0 Demo](https://img.youtube.com/vi/8I9sP-__uKE/maxresdefault.jpg)](https://youtu.be/8I9sP-__uKE)
+
 ## Screenshots
 
 ![Godot Shield Interface](Homescreen.png)
