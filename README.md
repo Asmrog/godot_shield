@@ -51,7 +51,10 @@ To export an encrypted `.exe` file, you must have:
 ---
 
 ## ⚠️ The Honest Truth (Disclaimer)
-No local software encryption is 100% bulletproof. If the game engine can read the code to run it, a skilled reverse engineer can extract it. **Godot Shield is designed to stop 95% of casual asset rippers and script kiddies**, raising the barrier significantly without requiring you to rewrite your entire game in C++.
+
+No local software encryption is 100% bulletproof. If the game engine can read the code to run it, a skilled reverse engineer can ultimately extract it.
+
+**Godot Shield is designed to make reverse engineering time-consuming, frustrating, and economically unviable for casual attackers.** It does not require you to rewrite your entire game in C++ to benefit from this raised barrier.
 
 ---
 
