@@ -13,6 +13,11 @@ winapi = { version = "0.3", features = [
     "winuser",
     "fileapi",
     "winnt",
+    "handleapi",
+    "tlhelp32",
+    "iphlpapi",
+    "iptypes",
+    "libloaderapi",
 ] }
 aes-gcm = "0.10"
 base64 = "0.21"

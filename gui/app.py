@@ -1,5 +1,5 @@
 """
-Main PySide6 window for Godot Shield v1.4.0
+Main PySide6 window for Godot Shield v1.4.1
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDialog, QFileDialog, QGraphicsDropShadowEffect,
     QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMessageBox, QProgressBar,
     QPushButton, QScrollArea, QSpinBox, QVBoxLayout, QWidget, QStackedWidget,
-    QFrame, QFormLayout, QStatusBar
+    QFrame, QFormLayout, QStatusBar, QTextBrowser
 )
 
 from core.i18n import APP_VERSION, LANGUAGE_OPTIONS, SUPPORTED_LANGUAGES, get_text
@@ -149,7 +149,8 @@ QPlainTextEdit { background-color: #1e1e1e; border: 1px solid #333333; border-ra
 QStatusBar { background-color: #1e1e1e; color: #858585; border-top: 1px solid #333333; }
 QStatusBar::item { border: none; }
 QStatusBar QLabel { color: #858585; }
-QDialog { background-color: #1e1e1e; }
+QDialog { background-color: #1e1e1e; color: #d4d4d4; }
+QTextBrowser { background-color: #181818; color: #d4d4d4; border: 1px solid #333333; padding: 10px; }
 """
 
 # --- Human-Crafted Light Theme (Soft Grays, Dark Text) ---
@@ -224,7 +225,8 @@ QPlainTextEdit { background-color: #1e1e1e; border: 1px solid #333333; border-ra
 QStatusBar { background-color: #ffffff; color: #666666; border-top: 1px solid #e5e5e5; }
 QStatusBar::item { border: none; }
 QStatusBar QLabel { color: #666666; }
-QDialog { background-color: #ffffff; }
+QDialog { background-color: #ffffff; color: #333333; }
+QTextBrowser { background-color: #ffffff; color: #333333; border: 1px solid #cccccc; padding: 10px; }
 """
 
 class MainWindow(QMainWindow):
@@ -712,21 +714,100 @@ class MainWindow(QMainWindow):
     def _init_menu(self) -> None:
         try:
             menubar = self.menuBar()
-            self.menu_file = menubar.addMenu(tr("menu_file", self.current_lang))
-            self.clear_action = QAction(tr("menu_clear_session", self.current_lang), self)
+            lang = self.current_lang
+
+            # --- File ---
+            self.menu_file = menubar.addMenu(tr("menu_file", lang))
+            self.clear_action = QAction(tr("menu_clear_session", lang), self)
             self.clear_action.triggered.connect(self._clear_session)
             self.menu_file.addAction(self.clear_action)
             self.menu_file.addSeparator()
-            self.exit_action = QAction(tr("menu_exit", self.current_lang), self)
+            self.exit_action = QAction(tr("menu_exit", lang), self)
             self.exit_action.triggered.connect(self.close)
             self.menu_file.addAction(self.exit_action)
 
-            self.menu_help = menubar.addMenu(tr("menu_help", self.current_lang))
-            self.about_action = QAction(tr("about", self.current_lang), self)
+            # --- Edit ---
+            self.menu_edit = menubar.addMenu(tr("menu_edit", lang))
+            self.edit_clear_logs_action = QAction(tr("menu_clear_logs", lang), self)
+            self.edit_clear_logs_action.triggered.connect(self.log_view.clear_log)
+            self.menu_edit.addAction(self.edit_clear_logs_action)
+
+            # --- View ---
+            self.menu_view = menubar.addMenu(tr("menu_view", lang))
+            self.view_toggle_theme_action = QAction(tr("menu_toggle_theme", lang), self)
+            self.view_toggle_theme_action.triggered.connect(self._toggle_theme)
+            self.menu_view.addAction(self.view_toggle_theme_action)
+            self.view_fullscreen_action = QAction(tr("menu_fullscreen", lang), self)
+            self.view_fullscreen_action.triggered.connect(self._toggle_fullscreen)
+            self.menu_view.addAction(self.view_fullscreen_action)
+
+            # --- Tools ---
+            self.menu_tools = menubar.addMenu(tr("menu_tools", lang))
+            self.tools_check_updates_action = QAction(
+                tr("check_for_updates", lang), self
+            )
+            self.tools_check_updates_action.triggered.connect(self._check_updates_now)
+            self.menu_tools.addAction(self.tools_check_updates_action)
+
+            # --- Help ---
+            self.menu_help = menubar.addMenu(tr("menu_help", lang))
+            self.help_how_to_use_action = QAction(tr("menu_how_to_use", lang), self)
+            self.help_how_to_use_action.triggered.connect(self._show_help)
+            self.menu_help.addAction(self.help_how_to_use_action)
+            self.menu_help.addSeparator()
+            self.about_action = QAction(tr("about", lang), self)
             self.about_action.triggered.connect(lambda: self._switch_page(3))
             self.menu_help.addAction(self.about_action)
         except Exception:
             pass
+
+    # --- Menu actions: theme, full screen and help dialog ---
+    def _toggle_theme(self) -> None:
+        """Switch between the dark and light themes from the View menu."""
+        current = self.theme_combo.currentData() or "dark"
+        target = "light" if current == "dark" else "dark"
+        index = self.theme_combo.findData(target)
+        if index >= 0:
+            # Changing the index triggers _on_theme_changed (applies + persists).
+            self.theme_combo.setCurrentIndex(index)
+
+    def _toggle_fullscreen(self) -> None:
+        """Toggle the main window between full screen and normal states."""
+        if self.isFullScreen():
+            self.showNormal()
+        else:
+            self.showFullScreen()
+
+    def _show_help(self) -> None:
+        """Open the translated 'How to Use' help dialog."""
+        lang = self.current_lang
+        dialog = QDialog(self)
+        dialog.setWindowTitle(get_text(lang, "help_title"))
+        dialog.setMinimumSize(580, 430)
+        # Reuse the active theme stylesheet so QDialog/QTextBrowser pick up the
+        # dark or light rules instead of falling back to the native palette.
+        dialog.setStyleSheet(self.styleSheet())
+        if lang.startswith("ar"):
+            dialog.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+
+        layout = QVBoxLayout(dialog)
+        layout.setContentsMargins(20, 20, 20, 20)
+        layout.setSpacing(12)
+
+        browser = QTextBrowser(dialog)
+        browser.setReadOnly(True)
+        browser.setOpenExternalLinks(False)
+        browser.setHtml(get_text(lang, "help_body"))
+        layout.addWidget(browser, 1)
+
+        button_row = QHBoxLayout()
+        button_row.addStretch(1)
+        close_btn = QPushButton(get_text(lang, "help_close"), dialog)
+        close_btn.clicked.connect(dialog.accept)
+        button_row.addWidget(close_btn)
+        layout.addLayout(button_row)
+
+        dialog.exec()
 
     # --- Theme, language and settings logic ---
     def _ensure_default_settings(self) -> None:
@@ -1056,9 +1137,17 @@ class MainWindow(QMainWindow):
 
         if hasattr(self, "menu_file"):
             self.menu_file.setTitle(t("menu_file"))
+            self.menu_edit.setTitle(t("menu_edit"))
+            self.menu_view.setTitle(t("menu_view"))
+            self.menu_tools.setTitle(t("menu_tools"))
             self.menu_help.setTitle(t("menu_help"))
             self.clear_action.setText(t("menu_clear_session"))
             self.exit_action.setText(t("menu_exit"))
+            self.edit_clear_logs_action.setText(t("menu_clear_logs"))
+            self.view_toggle_theme_action.setText(t("menu_toggle_theme"))
+            self.view_fullscreen_action.setText(t("menu_fullscreen"))
+            self.tools_check_updates_action.setText(t("check_for_updates"))
+            self.help_how_to_use_action.setText(t("menu_how_to_use"))
             self.about_action.setText(t("about"))
 
         # Rebuild the value-based combos without losing the current selection.

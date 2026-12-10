@@ -36,7 +36,7 @@ class UpdateCheckResult:
 
 
 def _version_tuple(version: str) -> tuple[int, int, int]:
-    """Turn 'v1.4.0' or '1.4.0-beta' into a comparable (1, 4, 0) tuple."""
+    """Turn 'v1.4.1' or '1.4.1-beta' into a comparable (1, 4, 1) tuple."""
     cleaned = str(version or "").strip().lstrip("vV")
     cleaned = re.split(r"[-+]", cleaned, maxsplit=1)[0]
     parts: list[int] = []

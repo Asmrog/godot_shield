@@ -1,5 +1,5 @@
 """
-GUI entry point for Godot Shield v1.4.0
+GUI entry point for Godot Shield v1.4.1
 """
 
 from __future__ import annotations

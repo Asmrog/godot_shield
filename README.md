@@ -1,7 +1,7 @@
 # Godot Shield
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
-[![Release](https://img.shields.io/badge/Release-v1.4.0-success.svg)](https://github.com/Asmrog/godot_shield/releases)
+[![Release](https://img.shields.io/badge/Release-v1.4.1-success.svg)](https://github.com/Asmrog/godot_shield/releases)
 [![Platform](https://img.shields.io/badge/Platform-Windows-blue.svg)]()
 
 **Automated protection for Godot games: GDScript Obfuscation + AES-256 Payload Encryption + Custom Rust Loader.**
@@ -19,7 +19,7 @@ Godot Shield is a modern, open-source desktop application designed to help indie
 
 ---
 
-## Key Features (v1.4.0)
+## Key Features (v1.4.1)
 
 * **Custom Rust Loader:** The exported game is wrapped by a small native loader that adds anti-debug checks and decrypts the protected payload in a hidden temporary directory at launch time.
 * **AES-256 Payload Encryption:** Both the exported EXE and PCK are encrypted with AES-256-GCM using a key derived from your custom password. The key is embedded directly into the loader executable as a 32-byte EOF trailer, so no separate key file is shipped.

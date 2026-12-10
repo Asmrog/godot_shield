@@ -33,6 +33,23 @@ _GCM_NONCE_SIZE = 12
 _RT_ICON = 3
 _RT_GROUP_ICON = 14
 _GRPICONDIR_ENTRY_SIZE = 14
+_SPLASH_SCENE_NAME = "splash.tscn"
+_SPLASH_SCRIPT_NAME = "splash.gd"
+_SPLASH_MAIN_SCENE = "res://splash.tscn"
+_SPLASH_DEFAULT_TARGET = "res://main.tscn"
+_SPLASH_TEXT = "Protected by Godot Shield v1.4.1"
+_SPLASH_SCENE_TEMPLATE = (
+    "[gd_scene load_steps=2 format=3]\n\n"
+    '[ext_resource type="Script" path="res://splash.gd" id="1_splash"]\n\n'
+    '[node name="Splash" type="Control"]\n'
+    "layout_mode = 3\n"
+    "anchors_preset = 15\n"
+    "anchor_right = 1.0\n"
+    "anchor_bottom = 1.0\n"
+    "grow_horizontal = 2\n"
+    "grow_vertical = 2\n"
+    'script = ExtResource("1_splash")\n'
+)
 
 
 @dataclass
@@ -51,6 +68,16 @@ class ExportResult:
 
     def __bool__(self) -> bool:
         return self.success
+
+
+@dataclass
+class _SplashBackup:
+    """State needed to restore a project after the temporary splash injection."""
+
+    project_file: Path
+    original_bytes: bytes
+    splash_scene: Path
+    splash_script: Path
 
 
 def _log(logger: Callable[[str, str], None], message: str, severity: str) -> None:
@@ -99,9 +126,14 @@ def _loader_failure(detail: str) -> ExportResult:
 def _find_loader_executable() -> Optional[Path]:
     """Locate the prebuilt GodotShieldLoader.exe.
 
-    ``GODOT_SHIELD_LOADER`` wins so CI and custom installs can point at their
-    own build. Otherwise we check the source tree, the frozen app directory and
-    the current working directory.
+    Search order:
+    1. The directory of the running Godot Shield application (``sys.executable``
+       when frozen, otherwise the project root that contains ``__file__``).
+    2. Inside the PyInstaller bundle (``sys._MEIPASS``) when frozen.
+    3. The Rust release build under ``rust_loader/target/release``.
+
+    ``GODOT_SHIELD_LOADER`` can still override the search for CI and custom
+    installs.
     """
     override = os.environ.get("GODOT_SHIELD_LOADER", "").strip()
     if override:
@@ -109,22 +141,22 @@ def _find_loader_executable() -> Optional[Path]:
         if candidate.is_file():
             return candidate.resolve()
 
-    source_root = Path(__file__).resolve().parent.parent
-    app_root = (
-        Path(sys.executable).resolve().parent
-        if getattr(sys, "frozen", False)
-        else source_root
-    )
+    frozen = getattr(sys, "frozen", False)
+    if frozen:
+        application_dir = Path(sys.executable).resolve().parent
+    else:
+        application_dir = Path(__file__).resolve().parent.parent
 
-    candidates = [
-        source_root / "rust_loader" / "target" / "release" / _LOADER_EXE_NAME,
-        source_root / "rust_loader" / "target" / "debug" / _LOADER_EXE_NAME,
-        app_root / _LOADER_EXE_NAME,
-        app_root / "rust_loader" / _LOADER_EXE_NAME,
-        app_root / "rust_loader" / "target" / "release" / _LOADER_EXE_NAME,
-        Path.cwd() / _LOADER_EXE_NAME,
-        Path.cwd() / "rust_loader" / "target" / "release" / _LOADER_EXE_NAME,
-    ]
+    candidates = [application_dir / _LOADER_EXE_NAME]
+
+    if frozen:
+        bundle_root = getattr(sys, "_MEIPASS", "")
+        if bundle_root:
+            candidates.append(Path(bundle_root) / _LOADER_EXE_NAME)
+
+    candidates.append(
+        application_dir / "rust_loader" / "target" / "release" / _LOADER_EXE_NAME
+    )
 
     for candidate in candidates:
         if candidate.is_file():
@@ -546,9 +578,8 @@ def _stage_rust_loader(
     loader_path = _find_loader_executable()
     if loader_path is None:
         detail = (
-            "Prebuilt GodotShieldLoader.exe was not found. Build it with "
-            "'cargo build --release' inside rust_loader/ or set the "
-            "GODOT_SHIELD_LOADER environment variable to its full path."
+            "GodotShieldLoader.exe not found. Please ensure it is in the same "
+            "folder as GodotShield.exe."
         )
         _log(logger, detail, "error")
         return _loader_failure(detail)
@@ -644,6 +675,152 @@ def _stage_rust_loader(
     return ExportResult(success=True)
 
 
+def _read_project_main_scene(project_text: str) -> str:
+    """Return the project's configured main scene (falling back to main.tscn)."""
+    for line in project_text.splitlines():
+        stripped = line.strip()
+        for prefix in ("application/run/main_scene", "run/main_scene"):
+            if stripped.startswith(prefix) and "=" in stripped:
+                value = stripped.split("=", 1)[1].strip()
+                if "#" in value:
+                    value = value.split("#", 1)[0].strip()
+                value = value.strip('"')
+                if value:
+                    return value
+    return _SPLASH_DEFAULT_TARGET
+
+
+def _with_splash_main_scene(project_text: str) -> str:
+    """Point application/run/main_scene at res://splash.tscn for the export."""
+    lines = project_text.splitlines()
+    for index, line in enumerate(lines):
+        stripped = line.strip()
+        if stripped.startswith("application/run/main_scene"):
+            lines[index] = f'application/run/main_scene="{_SPLASH_MAIN_SCENE}"'
+            return "\n".join(lines) + "\n"
+        if stripped.startswith("run/main_scene"):
+            lines[index] = f'run/main_scene="{_SPLASH_MAIN_SCENE}"'
+            return "\n".join(lines) + "\n"
+
+    # No main scene was configured: add one so the splash still runs first.
+    for index, line in enumerate(lines):
+        if line.strip() == "[application]":
+            lines.insert(index + 1, f'run/main_scene="{_SPLASH_MAIN_SCENE}"')
+            return "\n".join(lines) + "\n"
+    lines.extend(["", "[application]", f'run/main_scene="{_SPLASH_MAIN_SCENE}"'])
+    return "\n".join(lines) + "\n"
+
+
+def _splash_script(target_scene: str) -> str:
+    """Build the temporary GDScript shown before the real game scene loads."""
+    escaped = target_scene.replace("\\", "\\\\").replace('"', '\\"')
+    return f'''extends Control
+
+const MIN_DISPLAY_SECONDS := 2.0
+const MAIN_SCENE := "{escaped}"
+
+func _ready() -> void:
+    var background := ColorRect.new()
+    background.color = Color(0, 0, 0, 1)
+    add_child(background)
+    background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    background.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+    var label := Label.new()
+    label.text = "{_SPLASH_TEXT}"
+    label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+    label.add_theme_color_override("font_color", Color(1, 1, 1, 1))
+    label.add_theme_font_size_override("font_size", 28)
+    add_child(label)
+    label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+    await get_tree().create_timer(MIN_DISPLAY_SECONDS).timeout
+    get_tree().change_scene_to_file(MAIN_SCENE)
+'''
+
+
+def _install_splash_scene(
+    project_path: Path,
+    logger: Callable[[str, str], None],
+) -> Optional[_SplashBackup]:
+    """Inject a temporary splash scene and point project.godot at it.
+
+    Failures are non-fatal: the export continues without the splash and the
+    original project.godot is left untouched.
+    """
+    project_file = project_path / "project.godot"
+    scene_file = project_path / _SPLASH_SCENE_NAME
+    script_file = project_path / _SPLASH_SCRIPT_NAME
+
+    try:
+        original_bytes = project_file.read_bytes()
+    except OSError as exc:
+        _log(
+            logger,
+            f"Could not read project.godot for splash injection: {exc}",
+            "warning",
+        )
+        return None
+
+    project_text = original_bytes.decode("utf-8", errors="replace")
+    target_scene = _read_project_main_scene(project_text)
+
+    try:
+        script_file.write_text(_splash_script(target_scene), encoding="utf-8")
+        scene_file.write_text(_SPLASH_SCENE_TEMPLATE, encoding="utf-8")
+        project_file.write_text(
+            _with_splash_main_scene(project_text), encoding="utf-8"
+        )
+    except OSError as exc:
+        _log(
+            logger,
+            f"Could not inject the protected splash screen: {exc}",
+            "warning",
+        )
+        for path in (scene_file, script_file):
+            try:
+                path.unlink()
+            except OSError:
+                pass
+        try:
+            project_file.write_bytes(original_bytes)
+        except OSError:
+            pass
+        return None
+
+    _log(
+        logger,
+        f"Injected protected splash screen (2s) before {target_scene}.",
+        "info",
+    )
+    return _SplashBackup(
+        project_file=project_file,
+        original_bytes=original_bytes,
+        splash_scene=scene_file,
+        splash_script=script_file,
+    )
+
+
+def _restore_splash_scene(
+    backup: Optional[_SplashBackup],
+    logger: Callable[[str, str], None],
+) -> None:
+    """Restore the original project.godot and remove the injected files."""
+    if backup is None:
+        return
+    try:
+        backup.project_file.write_bytes(backup.original_bytes)
+    except OSError as exc:
+        _log(logger, f"Could not restore project.godot: {exc}", "warning")
+    for path in (backup.splash_scene, backup.splash_script):
+        try:
+            path.unlink()
+        except OSError:
+            pass
+
+
 def export_game(
     project_path: Path,
     output_exe: Path,
@@ -731,29 +908,35 @@ def export_game(
     _log(logger, f"Running export command: {' '.join(cmd)}", "info")
     _log(logger, f"Export preset: '{preset}' -> {output_exe}", "info")
 
-    # Step 5: Execute export process
+    # Step 5: Inject the protected splash scene, then execute the export. The
+    # original project.godot is restored as soon as Godot exits (success,
+    # failure or timeout) so the source project is never left modified.
+    splash_backup = _install_splash_scene(project_path, logger)
     try:
-        process = subprocess.Popen(
-            cmd,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            env=env,
-            cwd=str(project_path),
-            bufsize=1,
-        )
-    except (FileNotFoundError, PermissionError, OSError) as exc:
-        return _failure("export_error_launch", str(exc))
-
-    try:
-        stdout, stderr = process.communicate(timeout=600)
-    except subprocess.TimeoutExpired:
         try:
-            process.kill()
-            process.communicate()
-        except Exception:
-            pass
-        return _failure("export_error_timeout", "Exceeded the 600 second limit.")
+            process = subprocess.Popen(
+                cmd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                env=env,
+                cwd=str(project_path),
+                bufsize=1,
+            )
+        except (FileNotFoundError, PermissionError, OSError) as exc:
+            return _failure("export_error_launch", str(exc))
+
+        try:
+            stdout, stderr = process.communicate(timeout=600)
+        except subprocess.TimeoutExpired:
+            try:
+                process.kill()
+                process.communicate()
+            except Exception:
+                pass
+            return _failure("export_error_timeout", "Exceeded the 600 second limit.")
+    finally:
+        _restore_splash_scene(splash_backup, logger)
 
     stdout = stdout or ""
     stderr = stderr or ""
